@@ -80,7 +80,17 @@ thread_local! {
 
 /// Runs `f` with every shader the emitter finishes on this thread written
 /// as SPIR-V with `options`.
+///
+/// Promoted bindings (`LARP_PROMOTE_BINDINGS`) are turned off for the
+/// translation: they are extra D3D12 root parameters and descriptor ranges
+/// (`emit::PROMOTED_*`) that `larp_bind`'s push-constant block and this
+/// writer's bindings do not lay out, so a SPIR-V stage keeps the stock
+/// interface (`HostShader::root_args`).
 pub(crate) fn with_spirv<R>(options: SpirvOptions, f: impl FnOnce() -> R) -> R {
+    crate::emit::with_promote_cbvs_disabled(|| with_spirv_options(options, f))
+}
+
+fn with_spirv_options<R>(options: SpirvOptions, f: impl FnOnce() -> R) -> R {
     let was = SPIRV.with(|s| s.replace(Some(options)));
     struct Restore(Option<SpirvOptions>);
     impl Drop for Restore {

@@ -621,6 +621,13 @@ impl<'a> Writer<'a> {
                 let e = self.ty(e)?;
                 self.b.ty(Type::Array(e, n.max(1), None))
             }
+            // (upstream's vector type names promoted views' elements in DXIL metadata, never a
+            // value; a SPIR-V translation promotes nothing, but a vector is one all the same)
+            TypeDef::Vector(n, e) => {
+                let (n, e) = (*n, *e);
+                let e = self.ty(e)?;
+                self.b.vector(e, n)
+            }
             TypeDef::Ptr(..) | TypeDef::Func(..) => {
                 return Err(refuse("a pointer or a function as a value"));
             }
@@ -769,18 +776,18 @@ impl<'a> Writer<'a> {
         match def {
             TypeDef::Int(1) => {
                 let op = match op {
-                    Bin::And | Bin::Mul => SpvOp::LogicalAnd,
+                    Bin::And | Bin::Mul | Bin::ExactMul => SpvOp::LogicalAnd,
                     Bin::Or => SpvOp::LogicalOr,
-                    Bin::Xor | Bin::Add | Bin::Sub => SpvOp::LogicalNotEqual,
+                    Bin::Xor | Bin::Add | Bin::ExactAdd | Bin::Sub => SpvOp::LogicalNotEqual,
                     _ => return Err(refuse("a boolean operation of no SPIR-V form")),
                 };
                 self.emit_to(op, t, id, &[x, y]);
             }
             TypeDef::Int(width) => {
                 let spv = match op {
-                    Bin::Add => SpvOp::IAdd,
+                    Bin::Add | Bin::ExactAdd => SpvOp::IAdd,
                     Bin::Sub => SpvOp::ISub,
-                    Bin::Mul => SpvOp::IMul,
+                    Bin::Mul | Bin::ExactMul => SpvOp::IMul,
                     Bin::UDiv => SpvOp::UDiv,
                     Bin::SDiv => SpvOp::SDiv,
                     Bin::URem => SpvOp::UMod,
@@ -811,9 +818,10 @@ impl<'a> Writer<'a> {
             }
             TypeDef::Float | TypeDef::Double => {
                 let spv = match op {
-                    Bin::Add => SpvOp::FAdd,
+                    // (`Exact*`: never fused; every float operation here is `NoContraction`)
+                    Bin::Add | Bin::ExactAdd => SpvOp::FAdd,
                     Bin::Sub => SpvOp::FSub,
-                    Bin::Mul => SpvOp::FMul,
+                    Bin::Mul | Bin::ExactMul => SpvOp::FMul,
                     Bin::SDiv => SpvOp::FDiv,
                     _ => return Err(refuse("a float operation of no SPIR-V form")),
                 };

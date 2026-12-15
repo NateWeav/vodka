@@ -581,6 +581,18 @@ mod tests {
     }
 
     #[test]
+    fn upstream_spellings_keep_their_meaning() {
+        // Upstream's opt-in spellings (`auto`, `1`, `on`, `true`) still turn it on,
+        // and its off spellings still turn it off.
+        for value in ["auto", "1", "on", " TRUE "] {
+            assert!(switch_on(Some(value)), "{value}");
+        }
+        for value in ["0", "off", " false ", "OFF"] {
+            assert!(!switch_on(Some(value)), "{value}");
+        }
+    }
+
+    #[test]
     fn no_upload_heaps_falls_back_to_the_copy_queue() {
         assert!(!mapped_heap_allowed(false));
         assert!(mapped_heap_allowed(true));
