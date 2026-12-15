@@ -109,10 +109,23 @@ class Watchdog(ShellCase):
         self.assertEqual(len(self.calls()), 1)
 
     def test_missing_marker_starts_the_clock(self):
-        run = self.run_script("watchdog.sh", "--once", env={"CONTAINER_ID": "1", "CONTAINER_API_KEY": "k"})
+        run = self.run_script("watchdog.sh", "--once", env={
+            "CONTAINER_ID": "1", "CONTAINER_API_KEY": "k", "SMOKEBOX_BUSY_PATTERN": f"no-such-process-{os.getpid()}"})
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertTrue((self.dir / "last_job").exists())
         self.assertEqual(self.calls(), [])
+
+    def test_default_pattern_matches_lane_runs_only(self):
+        pattern = subprocess.run(
+            ["bash", "-c", f"source <(sed -n '/^busy_pattern=/p' {TOOLS / 'watchdog.sh'}); echo \"$busy_pattern\""],
+            capture_output=True, text=True, env={"PATH": os.environ["PATH"]}).stdout.strip()
+        import re
+        busy = re.compile(pattern)
+        for cmdline in ("python3 /opt/smokebox/lanes.py --build x", "/usr/bin/python3.12 lanes.py",
+                        "Z:\\builds\\x\\vodka.exe run Z:\\game"):
+            self.assertTrue(busy.search(cmdline), cmdline)
+        for cmdline in ("vim /opt/smokebox/lanes.py", "less lanes.py.log", "bash -c touch lanes.py"):
+            self.assertFalse(busy.search(cmdline), cmdline)
 
     def test_without_instance_key_it_says_so(self):
         run = self.once(25, CONTAINER_API_KEY="")

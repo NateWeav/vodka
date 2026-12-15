@@ -233,7 +233,7 @@ class LaneRun(unittest.TestCase):
         self.assertFalse(self.last_job.exists())
 
     def test_lanes_pass_crash_lose_the_device_and_hang(self):
-        code, out, err = self.main("--display", "none", "--no-pin", "--duration", "3", "--hang-timeout", "1.5",
+        code, out, err = self.main("--display", "none", "--no-pin", "--duration", "6", "--hang-timeout", "2",
                                    "--stagger", "0.1", "--poll", "0.1")
         self.assertEqual(code, 1, err)
         self.assertTrue(self.last_job.exists())
@@ -248,6 +248,9 @@ class LaneRun(unittest.TestCase):
         self.assertTrue((lane0 / "prefix-setup.log").exists())
         self.assertTrue((self.dir / "state/lane0/prefix/drive_c").is_dir())
         # Every lane process is gone, including the hung and device-lost ones.
+        self.assertEqual(self.lane_procs_left(), [])
+
+    def lane_procs_left(self):
         marker = f"LARP_LINUX_DATA={self.dir}".encode()
         left = []
         for entry in Path("/proc").iterdir():
@@ -256,7 +259,46 @@ class LaneRun(unittest.TestCase):
                     left.append(entry.name)
             except OSError:
                 pass
-        self.assertEqual(left, [])
+        return left
+
+    def test_children_of_an_exited_launcher_are_stopped(self):
+        # The launcher exits while a Wine-like child keeps running.
+        (self.build / "linux/run.sh").write_text(
+            '#!/usr/bin/env bash\n[[ $1 == --config ]] && { mkdir -p "$WINEPREFIX/drive_c"; exit 0; }\n'
+            'sleep 60 &\necho started >> "$LARP_LOG_FILE"\nexit 0\n'
+        )
+        code, _, err = self.main("--lanes", "1", "--display", "none", "--no-pin", "--duration", "5",
+                                 "--stagger", "0", "--poll", "0.1")
+        self.assertEqual(code, 1, err)
+        [stamp] = list((self.dir / "results").iterdir())
+        self.assertEqual(json.loads((stamp / "round0/summary.json").read_text())[0]["status"], "exited")
+        self.assertEqual(self.lane_procs_left(), [])
+
+    def test_a_message_split_across_reads_is_matched(self):
+        out = self.dir / "lane"
+        out.mkdir()
+        lane = lanes.Lane(0, lanes.Gpu(0, "gpu"), set(), [0], 0)
+        run = lanes.Run(lane, self.build, out, [], {}, "token", status="running")
+        log = out / "vodka.log"
+        log.write_text("frame 1\npresent failed: DXGI_ERROR_DEVICE_")
+        lanes.scan_logs(run)
+        self.assertEqual(run.status, "running")
+        with log.open("a") as f:
+            f.write("REMOVED\n")
+        lanes.scan_logs(run)
+        self.assertEqual(run.status, "device-lost")
+        self.assertIn("present failed: DXGI_ERROR_DEVICE_REMOVED", run.reason)
+
+    def test_an_unfinished_last_line_is_read_at_the_end(self):
+        out = self.dir / "lane"
+        out.mkdir()
+        lane = lanes.Lane(0, lanes.Gpu(0, "gpu"), set(), [0], 0)
+        run = lanes.Run(lane, self.build, out, [], {}, "token", status="running")
+        (out / "console.log").write_text("thread 'main' panicked at src/main.rs:1:1")
+        lanes.scan_logs(run)
+        self.assertEqual(run.status, "running")
+        lanes.scan_logs(run, final=True)
+        self.assertEqual(run.status, "crash")
 
     def test_one_run_at_a_time(self):
         state = self.dir / "state"

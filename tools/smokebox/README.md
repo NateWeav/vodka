@@ -100,7 +100,7 @@ Or with cron:
 | `SMOKEBOX_GAME_DIR` | `$SMOKEBOX_ROOT/game` | Where the image is extracted. |
 | `SMOKEBOX_IDLE_MINUTES` | `20` | Idle time before the watchdog stops the box. |
 | `SMOKEBOX_WATCHDOG_INTERVAL` | `60` | Watchdog check interval, in seconds. |
-| `SMOKEBOX_BUSY_PATTERN` | `vodka\.exe\|lanes\.py` | `pgrep -f` pattern that counts as busy. |
+| `SMOKEBOX_BUSY_PATTERN` | `vodka.exe`, or Python running `lanes.py` | `pgrep -f` extended regex for processes that count as busy. |
 | `SMOKEBOX_LAST_JOB` | `/run/last_job` | Idle marker. |
 | `SMOKEBOX_APT`, `SMOKEBOX_INSTALL_TAILSCALE` | `1` | Set to `0` to skip installing missing tools. |
 

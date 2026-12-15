@@ -16,8 +16,10 @@ if [[ -r $env_file ]]; then source "$env_file"; fi
 interval=${SMOKEBOX_WATCHDOG_INTERVAL:-60}
 idle_minutes=${SMOKEBOX_IDLE_MINUTES:-20}
 last_job=${SMOKEBOX_LAST_JOB:-/run/last_job}
-# vodka.exe under Wine/Proton keeps its name in the command line.
-busy_pattern=${SMOKEBOX_BUSY_PATTERN:-'vodka\.exe|lanes\.py'}
+# vodka.exe under Wine/Proton keeps its name in the command line. Match a
+# lane run only as Python running lanes.py, so an editor or a shell that
+# mentions the file does not keep the box up.
+busy_pattern=${SMOKEBOX_BUSY_PATTERN:-'vodka\.exe|python[0-9.]* ([^ ]*/)?lanes\.py( |$)'}
 once=0
 [[ ${1:-} == --once ]] && once=1
 

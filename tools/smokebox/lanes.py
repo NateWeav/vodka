@@ -347,6 +347,10 @@ def cpu_ticks(pids: list[int]) -> int:
 
 
 def kill_lane(proc: subprocess.Popen, token: str, grace: float = 10.0) -> None:
+    """Stop the launcher and everything carrying the lane's token. Run it
+    even after the launcher exits: Wine and Proton processes outlive it."""
+    if proc.poll() is not None and not lane_processes(token):
+        return
     for sig in (signal.SIGTERM, signal.SIGKILL):
         targets = set(lane_processes(token))
         try:
@@ -419,18 +423,28 @@ def lane_env(args, lane: Lane, out: Path, token: str) -> dict[str, str]:
     return env
 
 
-def scan_logs(run: Run) -> None:
-    """Read what the lane's logs gained since the last look."""
+def scan_logs(run: Run, final: bool = False) -> None:
+    """Read the complete lines the lane's logs gained since the last look.
+
+    A line still being written is left for the next look, so a message split
+    across two reads is still matched; `final` reads to the end of the file.
+    """
     size = 0
     for path in [run.out / "console.log", run.out / "vodka.log", *run.out.glob("steam-*.log")]:
         try:
             with path.open("rb") as f:
-                f.seek(run.seen.get(path.name, 0))
+                start = run.seen.get(path.name, 0)
+                f.seek(start)
                 chunk = f.read()
-                run.seen[path.name] = f.tell()
         except OSError:
             continue
-        size += run.seen[path.name]
+        size += start + len(chunk)
+        end = len(chunk) if final else chunk.rfind(b"\n") + 1
+        # A runaway line without a newline is read once it reaches 1 MiB.
+        if not end and len(chunk) >= 1 << 20:
+            end = len(chunk)
+        chunk = chunk[:end]
+        run.seen[path.name] = start + end
         text = chunk.decode("utf-8", "replace")
         for pattern, status in ((DEVICE_LOST, "device-lost"), (CRASH, "crash")):
             m = pattern.search(text)
@@ -544,17 +558,16 @@ def run_round(args, plans: list[Lane], pin: str, out_root: Path) -> list[Run]:
                 elif now - run.started >= args.duration:
                     run.status, run.reason = "pass", f"running after {args.duration:.0f} s"
                 if run.status != "running":
-                    if run.proc.poll() is None:
-                        kill_lane(run.proc, run.token)
+                    kill_lane(run.proc, run.token)
                     run.exit_code = run.proc.returncode if run.exit_code is None else run.exit_code
-                    scan_logs(run)
+                    scan_logs(run, final=True)
                     print(f"lanes: lane {run.lane.lane}: {run.status} ({run.reason})", file=sys.stderr)
             if all(run.status not in ("pending", "running") for run in runs):
                 break
             time.sleep(args.poll)
     finally:
         for run in runs:
-            if run.proc and run.proc.poll() is None:
+            if run.proc:
                 kill_lane(run.proc, run.token)
                 if run.status == "running":
                     run.status, run.reason = "aborted", "runner interrupted"
