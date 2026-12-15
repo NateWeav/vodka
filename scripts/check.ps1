@@ -13,6 +13,9 @@ the Tauri workspace. Full (the default) runs both.
 .PARAMETER SkipTests
 Test names passed to the core library tests as --skip filters. CI uses it for
 known failures; each skipped name is printed.
+.PARAMETER SkipShippedShaderHashes
+Skip the byte-for-byte comparison of compiled shaders with v0.7.2's. It only
+holds with the release DXC; other compilers produce different containers.
 .EXAMPLE
 .\scripts\check.ps1 -Scope Runtime
 .EXAMPLE
@@ -22,7 +25,8 @@ known failures; each skipped name is printed.
 param(
     [ValidateSet('Runtime', 'Launcher', 'Full')]
     [string]$Scope = 'Full',
-    [string[]]$SkipTests = @()
+    [string[]]$SkipTests = @(),
+    [switch]$SkipShippedShaderHashes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,7 +66,10 @@ try {
         # The CLI build normally populates target/shader-replace. Skip only
         # absent outputs, never a partial tree or an explicit package path.
         $compat = @('test', '--locked', '-p', 'larp-gpu', '--test', 'v072_cache_compat')
-        if ($env:VODKA_SHADER_REPLACE_DIR -or (Test-Path -LiteralPath 'target\shader-replace')) {
+        if ($SkipShippedShaderHashes) {
+            Write-Host 'Skipping test: shipped_replacements (needs the release DXC)'
+            Invoke-Check $cargo ($compat + @('--', '--skip', 'shipped_replacements'))
+        } elseif ($env:VODKA_SHADER_REPLACE_DIR -or (Test-Path -LiteralPath 'target\shader-replace')) {
             Invoke-Check $cargo $compat
         } else {
             Write-Host 'No target/shader-replace directory. Skipping build tree hashes.'
@@ -71,7 +78,7 @@ try {
 
         # Packages exclude retired shaders, so check the staged tree strictly.
         $staged = Join-Path $repo 'dist\vodka-win64\shader-replace'
-        if (-not $env:VODKA_SHADER_REPLACE_DIR -and (Test-Path -LiteralPath $staged)) {
+        if (-not $SkipShippedShaderHashes -and -not $env:VODKA_SHADER_REPLACE_DIR -and (Test-Path -LiteralPath $staged)) {
             try {
                 $env:VODKA_SHADER_REPLACE_DIR = $staged
                 Invoke-Check $cargo ($compat + @('--', '--exact', 'shipped_replacements'))

@@ -13,11 +13,11 @@ VODKA is tested at three levels. Each is cheaper and faster than the next one, a
 `.github/workflows/check.yml` (Windows checks, `windows-2025`, no GPU) runs on every pull request:
 
 - `scripts/tests/build-release.ps1`: packaging with temporary release files.
-- `scripts/check.ps1`: library tests of the runtime crates, the `larp` CLI tests, the v0.7.2 shader cache compatibility test, and the launcher (web UI tests and build, Tauri tests).
+- `scripts/check.ps1`: library tests of the runtime crates, the `larp` CLI tests, the v0.7.2 shader cache compatibility checks, and the launcher (web UI tests and build, Tauri tests).
 - A fresh compile of every `shaders/replace/*.hlsl` file with the Windows SDK's DXC. The `larp` build script compiles them with validation on. The workflow then checks that each `.dxil` output exists and carries the validator's digest.
 - Library tests of `larp-pe`, `larp-bind`, `larp-tracy` and `larp-vk`, and a build of `larp-vk`'s integration tests. Those tests need a Vulkan device, so CI compiles them but does not run them.
 
-Cargo output is cached with `Swatinem/rust-cache`. Tests that need a hardware D3D12 or Vulkan device skip themselves or are marked `#[ignore]`. Tests skipped by name are listed with a reason in the workflow. Run the same checks locally with `.\scripts\check.ps1`.
+Cargo output is cached with `Swatinem/rust-cache`. Tests that need a hardware D3D12 or Vulkan device skip themselves or are marked `#[ignore]`. Tests skipped by name are listed with a reason in the workflow. The byte-for-byte comparison with v0.7.2's compiled shaders (`shipped_replacements`) is skipped in CI because it only holds with the release DXC. Run it locally after building with that compiler. Run the same checks locally with `.\scripts\check.ps1`.
 
 `.github/workflows/linux.yml` checks the Linux wrapper scripts and the native launcher. `.github/workflows/smokebox.yml` lints and tests the Tier 3 tools (`tools/smokebox/`) against a fake `vastai` CLI, without renting a box.
 
