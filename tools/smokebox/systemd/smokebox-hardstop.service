@@ -1,0 +1,12 @@
+# Nightly backstop: stop every smokebox instance (never destroys).
+# Runs as root, so root's vastai API key is used (`vastai set api-key`).
+# Point ExecStart at your checkout of this repository.
+[Unit]
+Description=Stop the VODKA smokebox instances
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/smokebox/box.env
+ExecStart=/usr/bin/python3 /opt/vodka/tools/smokebox/box.py down --all --wait

@@ -1,0 +1,29 @@
+name: Smokebox tools
+
+# Lints and tests tools/smokebox (docs/testing.md, tier 3) with a fake vastai
+# CLI and fake GPU tools. Nothing is rented and no secrets are used.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/smokebox/**'
+      - '.github/workflows/smokebox.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smokebox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check shell scripts
+        run: |
+          for script in tools/smokebox/*.sh; do bash -n "$script"; done
+          shellcheck -x tools/smokebox/*.sh
+      - name: Test the controller, watchdog, onstart and lane runner
+        run: python3 -B -m unittest discover -v -s tools/smokebox/tests

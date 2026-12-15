@@ -10,6 +10,12 @@ VODKA_SHADER_REPLACE_DIR selects a staged package instead of the default paths.
 .PARAMETER Scope
 Runtime runs the core library and CLI tests. Launcher builds the UI and tests
 the Tauri workspace. Full (the default) runs both.
+.PARAMETER SkipTests
+Test names passed to the core library tests as --skip filters. CI uses it for
+known failures; each skipped name is printed.
+.PARAMETER SkipShippedShaderHashes
+Skip the byte-for-byte comparison of compiled shaders with v0.7.2's. It only
+holds with the release DXC; other compilers produce different containers.
 .EXAMPLE
 .\scripts\check.ps1 -Scope Runtime
 .EXAMPLE
@@ -18,7 +24,9 @@ the Tauri workspace. Full (the default) runs both.
 [CmdletBinding()]
 param(
     [ValidateSet('Runtime', 'Launcher', 'Full')]
-    [string]$Scope = 'Full'
+    [string]$Scope = 'Full',
+    [string[]]$SkipTests = @(),
+    [switch]$SkipShippedShaderHashes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,18 +49,27 @@ $cargo = (Get-Command cargo -CommandType Application | Select-Object -First 1).S
 Push-Location -LiteralPath $repo
 try {
     if ($Scope -ne 'Launcher') {
-        Invoke-Check $cargo @(
+        $skip = @()
+        foreach ($name in $SkipTests) {
+            Write-Host "Skipping test: $name"
+            $skip += @('--skip', $name)
+        }
+        if ($skip) { $skip = @('--') + $skip }
+        Invoke-Check $cargo (@(
             'test', '--locked', '--lib',
             '-p', 'larp-core', '-p', 'larp-loader', '-p', 'larp-pipeline', '-p', 'larp-formats',
             '-p', 'larp-deflate', '-p', 'larp-opus',
             '-p', 'larp-gpu', '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-ultrawide'
-        )
+        ) + $skip)
         Invoke-Check $cargo @('test', '--locked', '-p', 'larp')
 
         # The CLI build normally populates target/shader-replace. Skip only
         # absent outputs, never a partial tree or an explicit package path.
         $compat = @('test', '--locked', '-p', 'larp-gpu', '--test', 'v072_cache_compat')
-        if ($env:VODKA_SHADER_REPLACE_DIR -or (Test-Path -LiteralPath 'target\shader-replace')) {
+        if ($SkipShippedShaderHashes) {
+            Write-Host 'Skipping test: shipped_replacements (needs the release DXC)'
+            Invoke-Check $cargo ($compat + @('--', '--skip', 'shipped_replacements'))
+        } elseif ($env:VODKA_SHADER_REPLACE_DIR -or (Test-Path -LiteralPath 'target\shader-replace')) {
             Invoke-Check $cargo $compat
         } else {
             Write-Host 'No target/shader-replace directory. Skipping build tree hashes.'
@@ -61,7 +78,7 @@ try {
 
         # Packages exclude retired shaders, so check the staged tree strictly.
         $staged = Join-Path $repo 'dist\vodka-win64\shader-replace'
-        if (-not $env:VODKA_SHADER_REPLACE_DIR -and (Test-Path -LiteralPath $staged)) {
+        if (-not $SkipShippedShaderHashes -and -not $env:VODKA_SHADER_REPLACE_DIR -and (Test-Path -LiteralPath $staged)) {
             try {
                 $env:VODKA_SHADER_REPLACE_DIR = $staged
                 Invoke-Check $cargo ($compat + @('--', '--exact', 'shipped_replacements'))
